@@ -1,0 +1,19 @@
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+.env
+.DS_Store # macOS specific
+.vscode/ # VS Code specific settings
+dist/
+build/
+coverage/
+logs/
+*.log
+*.pid
+*.seed
+*.pid.lock
+.npm/ # Optional npm cache directory
+.eslintcache # Optional eslint cache
+.node_repl_history # Optional REPL history
