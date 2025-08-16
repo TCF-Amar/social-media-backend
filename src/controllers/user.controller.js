@@ -1,38 +1,19 @@
-import { asyncHandler } from "../utils/AsyncHandler.js";
+import { asyncHandler } from "../utils/AsyncHandler.utils.js";
 import { ApiError } from "../utils/ApiError.js";
-import { ApiResponse } from "../utils/ApiResponse.js";
+import { ApiResponse } from "../utils/ApiResponse..utils.js";
 import User from "../models/user.model.js";
 import validator from 'validator';
-import { uploadCloudinary } from "../utils/cloudinary.js";
-
-const getUser = async (userId, username = null) => {
-    // const user = await User.findById(userId).select("-password -refreshToken")
-    const user = await User.aggregate([
-        {
-            $match: { $or: [{ _id: userId }, { username: username }] }
-        },
-        {
-            $project: {
-                name: 1,
-                username: 1,
-                email: 1,
-                photoURL: 1,
-                coverPhotoURL: 1,
-                followers: 1,
-                following: 1
-            }
-        }
-    ])
-    return user
-}
+import { uploadCloudinary } from "../utils/cloudinary.utils.js";
+import { getUser } from "../utils/user.utils.js";
 
 const generateTokens = async (user) => {
     const accessToken = user.generateAccessToken(user._id)
     const refreshToken = user.generateRefreshToken(user._id)
+    user.refreshToken = refreshToken;
+    await user.updateOne({ refreshToken });
     return { accessToken, refreshToken }
 
 }
-
 
 const registerUser = asyncHandler(async (req, res) => {
     const { username, name, email, password } = req.body;
@@ -58,8 +39,6 @@ const registerUser = asyncHandler(async (req, res) => {
     });
 
     const { accessToken, refreshToken } = await generateTokens(user);
-    user.refreshToken = refreshToken;
-    await user.updateOne({ refreshToken });
 
     res
         .status(200)
@@ -76,8 +55,6 @@ const registerUser = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, "User registered successfully"));
 });
 
-
-
 const loginUser = asyncHandler(async (req, res) => {
 
     const { username, email, password } = req.body;
@@ -93,8 +70,6 @@ const loginUser = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Invalid credentials")
     }
     const { accessToken, refreshToken } = await generateTokens(user)
-    user.refreshToken = refreshToken;
-    await user.updateOne({ refreshToken });
 
     res
         .status(200)
@@ -110,6 +85,7 @@ const loginUser = asyncHandler(async (req, res) => {
         })
         .json(new ApiResponse(200, "User logged in successfully"))
 })
+
 const logoutUser = asyncHandler(async (req, res) => {
     const loggedInUser = req.user;
 
@@ -123,24 +99,30 @@ const logoutUser = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, "User logged out successfully"))
 })
 
-
 const protectedRoute = asyncHandler(async (req, res) => {
-    const user = req.user;
-    const getUser = await getUser(user._id)
-    if (!getUser) {
-        throw new ApiError(400, "User not found")
-    }
-    res.json(new ApiResponse(200, "Protected route accessed successfully", getUser))
-})
+    try {
+        const loggedInUser = req.user;
+        if (!loggedInUser) {
+            throw new ApiError(401, "Unauthorized")
+        }
+        const user = await getUser(loggedInUser._id)
+        if (!user) {
+            throw new ApiError(400, "User not found")
+        }
 
+        res.json(new ApiResponse(200, "Protected route accessed successfully", user))
+    } catch (error) {
+        throw new ApiError(400, error.message)
+    }
+})
 
 const getUserByParams = asyncHandler(async (req, res) => {
     const { username } = req.params;
-    const getUser = await getUser(null, username)
-    if (!getUser) {
+    const user = await getUser(null, username)
+    if (!user) {
         throw new ApiError(400, "User not found")
     }
-    res.json(new ApiResponse(200, "User found successfully", getUser))
+    res.json(new ApiResponse(200, "User found successfully", user))
 })
 
 const changeProfilePhoto = asyncHandler(async (req, res) => {
@@ -174,32 +156,34 @@ const changeCoverPhoto = asyncHandler(async (req, res) => {
     const user = await getUser(loggedInUser._id)
     res.json(new ApiResponse(200, "Cover photo changed successfully", user))
 })
+
 const changePassword = asyncHandler(async (req, res) => {
     const { password, newPassword } = req.body;
-  
+
     if (!password || !newPassword) {
-      throw new ApiError(400, "All fields are required");
+        throw new ApiError(400, "All fields are required");
     }
-  
+
     const loggedInUser = req.user;
     const user = await User.findById(loggedInUser._id);
-  
+
     const isPasswordMatched = await user.comparePassword(password);
-    console.log("",isPasswordMatched)
+    console.log("", isPasswordMatched)
     if (!isPasswordMatched) {
-      throw new ApiError(400, "Current password is incorrect");
+        throw new ApiError(400, "Current password is incorrect");
     }
-  
+
     if (password === newPassword) {
-      throw new ApiError(400, "New password must be different from old password");
+        throw new ApiError(400, "New password must be different from old password");
     }
-    
+
     user.password = newPassword;
     await user.save();
-  
+
     res.json(new ApiResponse(200, "Password changed successfully"));
-  });
-  
+});
+
+
 
 export {
     registerUser,

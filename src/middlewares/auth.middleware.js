@@ -1,55 +1,57 @@
 import User from "../models/user.model.js";
 import jwt from "jsonwebtoken";
 import { ApiError } from "../utils/ApiError.js";
-import { ApiResponse } from "../utils/ApiResponse.js";
+import { getUser } from "../utils/user.utils.js";
 
 const verifyJwt = async (req, res, next) => {
+    const token = req.cookies?.accessToken || req.headers.authorization?.replace("Bearer ", "");
+
+    if (!token) {
+        return next(new ApiError(401, "Unauthorized: No token provided"));
+    }
+
     try {
-        const token = req.cookies?.accessToken || req.headers.authorization?.replace("Bearer ", "");
-        if (!token) {
-            throw new ApiError(401, "Unauthorized");
-        }
         const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+        const user = await User.findById(decoded.id).select("-password -refreshToken");
 
-        if(!decoded){
-            
-            const refreshToken = req.cookies?.refreshToken;
-            const decodedRefreshToken = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
-
-            const verifyUser = await User.findById(decodedRefreshToken.id)
-            if(!verifyUser){
-                throw new ApiError(401, "Unauthorized");
-            }
-            if(verifyUser.refreshToken !== refreshToken){
-                throw new ApiError(401, "Unauthorized");
-            }
-            const accessToken = await jwt.sign({ id: verifyUser._id }, process.env.ACCESS_TOKEN_SECRET, {
-                expiresIn: process.env.ACCESS_TOKEN_EXPIRY
-            });
-            
-            res
-                .status(200)
-                .cookie("accessToken", accessToken, {
-                    httpOnly: true,
-                    secure: true,
-                    maxAge: 24 * 60 * 60 * 1000 // 1d 
-                })
-              
-                .json(new ApiResponse(200, "User logged in successfully"))
-                return next();
+        if (!user) {
+            return next(new ApiError(401, "Unauthorized: Invalid user"));
         }
 
-
-
-        const loggedInUser = await User.findById(decoded.id).select("-password -refreshToken");
-        if (!loggedInUser) {
-            throw new ApiError(401, "Unauthorized");
-        }
-        req.user = loggedInUser;
+        req.user = user;
         return next();
     } catch (error) {
-        throw new ApiError(401, "Unauthorized");
+        if (error.name === 'TokenExpiredError') {
+            try {
+                const refreshToken = req.cookies?.refreshToken;
+                if (!refreshToken) {
+                    return next(new ApiError(401, "Unauthorized: No refresh token"));
+                }
+
+                const decodedRefreshToken = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
+                const user = await User.findById(decodedRefreshToken.id);
+
+                if (!user || user.refreshToken !== refreshToken) {
+                    return next(new ApiError(401, "Unauthorized: Invalid refresh token"));
+                }
+
+                const newAccessToken = user.generateAccessToken();
+                
+                res.cookie("accessToken", newAccessToken, {
+                    httpOnly: true,
+                    secure: true,
+                    maxAge: 24 * 60 * 60 * 1000 // 1d
+                });
+
+                req.user = user;
+                return next();
+
+            } catch (refreshError) {
+                return next(new ApiError(401, "Unauthorized: Refresh token expired or invalid"));
+            }
+        }
+        return next(new ApiError(401, "Unauthorized: Invalid token"));
     }
-}
+};
 
 export { verifyJwt }

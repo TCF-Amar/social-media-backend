@@ -11,9 +11,11 @@ app.use(express.static("public"));
 
 // api routes
 import userRouter from "./routes/user.routes.js";
+import postRouter from "./routes/post.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 
 app.use("/api/v1/user", userRouter);
+app.use("/api/v1/post", postRouter);
 
 
 app.use(errorMiddleware)
